@@ -60,6 +60,7 @@ from common import read_text, write_atomic, read_json, write_json, recompute_sta
 from report_enhance import (
     enrich_report, yesterday_focus_block, last_activity, correct_factual_claims,
 )
+from build_push import is_silent as push_is_silent
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
@@ -859,16 +860,51 @@ def build_notify_text(md, tracking=None):
     return "\n\n".join(parts) if parts else _strip_html(md)
 
 
-def notify(report_path, summary=None):
-    """推送日报简报；任何失败只降级为警告，不阻断主流程（P1-4）。"""
+def _send_notify_text(text, title):
+    """实际发送：Server酱 / 企业微信。协议校验与异常处理在这里。"""
+    notify_type = env_or("NOTIFY_TYPE").strip().lower()
+    webhook = env_or("NOTIFY_WEBHOOK").strip()
+    parsed = urllib.parse.urlparse(webhook)
+    if parsed.scheme not in ("http", "https"):
+        print(f"警告：NOTIFY_WEBHOOK 协议非法（{parsed.scheme or '空'}），跳过推送")
+        return
+    text = text[:1200]
+
+    if notify_type == "serverchan":
+        body = urllib.parse.urlencode({"title": title, "desp": text}).encode("utf-8")
+        req = urllib.request.Request(webhook, data=body, method="POST")
+        with urllib.request.urlopen(req, timeout=60):
+            pass
+    elif notify_type == "wecom":
+        payload = {"msgtype": "markdown", "markdown": {"content": f"## {title}\n{text}"}}
+        req = urllib.request.Request(
+            webhook, data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=60):
+            pass
+    else:
+        print(f"警告：未知 NOTIFY_TYPE：{notify_type}，跳过推送")
+
+
+def notify(report_path, summary=None, push_path=None):
+    """推送通知；任何失败只降级为警告，不阻断主流程（P1-4）。
+
+    push_path 存在时读总编层推送稿：静默 → 不推；非静默 → 直接推正文。
+    push_path 不存在（总编层失败/未运行）→ 回退日报简报旧格式。
+    """
     try:
         notify_type = env_or("NOTIFY_TYPE").strip().lower()
         webhook = env_or("NOTIFY_WEBHOOK").strip()
         if not notify_type or not webhook:
             return
-        parsed = urllib.parse.urlparse(webhook)
-        if parsed.scheme not in ("http", "https"):
-            print(f"警告：NOTIFY_WEBHOOK 协议非法（{parsed.scheme or '空'}），跳过推送")
+
+        if push_path and os.path.exists(push_path):
+            text = read_text(push_path).strip()
+            if push_is_silent(text):
+                print("        总编层判定静默，今日不推送")
+                return
+            title = f"新闻联播信号 {os.path.basename(push_path)[:10]}"
+            _send_notify_text(text, title)
             return
 
         md = read_text(report_path)
@@ -881,23 +917,8 @@ def notify(report_path, summary=None):
             text = _normalize_summary(summary)
         if not text:
             text = _strip_html(md)
-        text = text[:1200]
         title = f"新闻联播风向标 {os.path.basename(report_path)[:10]}"
-
-        if notify_type == "serverchan":
-            body = urllib.parse.urlencode({"title": title, "desp": text}).encode("utf-8")
-            req = urllib.request.Request(webhook, data=body, method="POST")
-            with urllib.request.urlopen(req, timeout=60):
-                pass
-        elif notify_type == "wecom":
-            payload = {"msgtype": "markdown", "markdown": {"content": f"## {title}\n{text}"}}
-            req = urllib.request.Request(
-                webhook, data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=60):
-                pass
-        else:
-            print(f"警告：未知 NOTIFY_TYPE：{notify_type}，跳过推送")
+        _send_notify_text(text, title)
     except Exception as e:
         print(f"警告：通知推送失败（不影响主流程）：{type(e).__name__}: {e}")
 
@@ -1102,6 +1123,26 @@ def main():
     except subprocess.TimeoutExpired:
         print("警告：渲染超时（不影响主流程，数据已落盘）")
 
+    print("[6.5/7] 总编层生成推送稿...")
+    push_path = os.path.join(ROOT, "push", f"{target_date}.md")
+    if dry_run:
+        print("        dry-run：跳过总编层（不触碰真实 push/ 与 push_log.json）")
+    else:
+        try:
+            res = run([sys.executable, os.path.join(SCRIPTS, "build_push.py"),
+                       "--date", target_date], timeout=600)
+            if res.returncode != 0:
+                detail = _redact((res.stderr or "")[-300:], [env_or('LLM_API_KEY')])
+                print(f"警告：总编层失败（不影响主流程，推送回退日报简报格式）：{detail}")
+                push_path = None
+            else:
+                tail = (res.stdout or "").strip().splitlines()
+                if tail:
+                    print(f"        {tail[-1]}")
+        except subprocess.TimeoutExpired:
+            print("警告：总编层超时（不影响主流程，推送回退日报简报格式）")
+            push_path = None
+
     print("[7/7] 推送通知...")
     if dry_run:
         print("        dry-run：跳过真实推送")
@@ -1110,7 +1151,7 @@ def main():
         if repairs:
             note = "【注意】本次分析 LLM 输出经自动修正：" + "；".join(repairs)
             summary = f"{summary}\n\n{note}" if summary else note
-        notify(report_path, summary=summary)
+        notify(report_path, summary=summary, push_path=push_path)
 
     if dry_run:
         print(f"完成（dry-run）：{report_path}")

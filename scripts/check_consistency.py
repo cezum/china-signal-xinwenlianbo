@@ -23,9 +23,11 @@ import sys
 SHARED_FILES = [
     "LICENSE",
     "PROMPT.md",
+    "PROMPT_PUSH.md",
     "scripts/common.py",
     "scripts/fetch_xwlb.py",
     "scripts/run_daily.py",
+    "scripts/build_push.py",
     "scripts/render_tracking_table.py",
     "scripts/verify_external.py",
     "scripts/report_enhance.py",
@@ -39,6 +41,7 @@ SHARED_FILES = [
     "tests/test_validate.py",
     "tests/test_verify.py",
     "tests/test_report_enhance.py",
+    "tests/test_build_push.py",
 ]
 
 
