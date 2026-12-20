@@ -29,7 +29,7 @@ The public output is deviation detection across three layers: **plan → narrati
 
 ## What you get
 
-A daily Markdown report + a structured tracking table (JSON + rendered). A real row from the tracking table:
+A daily Markdown report + a structured tracking table (JSON + rendered) — plus an **editorial push layer**. The daily report is the research ledger; the push digest is what a human actually reads. Each day an "editor" pass applies 3 radar lines (AI & data governance / energy, ESG & climate compliance / SOE & primary-market investment) and 3 hard criteria (a real status jump / multi-day build-up / a visible shift in wording), and outputs at most 1-2 items in under 500 characters — or stays silent when nothing material moved. A monthly macro review lives in [`reports/monthly/`](reports/monthly/). A real row from the tracking table:
 
 | # | Theme | Level | Novelty | Specificity | Window | Frame | Verification |
 |---|-------|-------|---------|-------------|--------|-------|--------------|
@@ -43,6 +43,7 @@ Full sample: [`reports/2026-08-12.md`](reports/2026-08-12.md)
 
 - Want to see what is currently tracked? Open [`tracking.md`](tracking.md)
 - Want to understand the method and vocabulary? Open [`notes/如何看懂这份雷达.md`](notes/如何看懂这份雷达.md)
+- Only want "is today worth reading"? Browse [`push/`](push/) (≤500-char verdicts; a one-line silence note on quiet days)
 - Want the daily reports? Browse [`reports/`](reports/)
 
 ## How it works
@@ -56,9 +57,11 @@ flowchart TD
     E --> F["Status flow: verified / tracking / decayed"]
     F --> G["Investment leads (user decides)"]
     G --> A
+    D --> P["Push editor: 3 radar lines × 3 hard criteria"]
+    P --> Q["≤500-char digest / silence when nothing jumps"]
 ```
 
-The daily loop feeds the tracking table; verification results feed back into theme status; confirmed hypotheses graduate into trackable leads — then the loop repeats.
+The daily loop feeds the tracking table; verification results feed back into theme status; confirmed hypotheses graduate into trackable leads — then the loop repeats. The push editor is read-only: it decides whether today is worth your attention and never feeds back into the table.
 
 ## Methodology (the important, slightly boring part)
 
